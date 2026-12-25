@@ -3,7 +3,7 @@
 Nama: I Made Mayudi Putra  
 NIM: 125103036  
 Mata kuliah: Pengelolaan Data Berskala Besar  
-Cakupan: Bagian A (Spark SQL dan DataFrame), Bagian B (rencana eksekusi dan pengukuran input), Bagian C (Structured Streaming), dan Bagian D (regresi linear dengan MLlib).
+Cakupan: Bagian A (Spark SQL dan DataFrame), Bagian B (rencana eksekusi dan pengukuran input), Bagian C (Structured Streaming), Bagian D (regresi linear dengan MLlib), dan Bagian E (temuan, saran tindakan, batas kesimpulan, dan perbandingan metode).
 
 ## Lingkungan praktikum
 
@@ -132,3 +132,68 @@ Sebanyak 20 pasangan lintas batas disisihkan. Model dilatih hanya dengan data la
 | MAE | 0,3917 °C | 0,4508 °C | 13,11% |
 
 Pada hari pengujian, kesalahan absolut rata-rata model adalah 0,3917 °C, lebih rendah 0,0591 °C dari pembanding. Persentase penurunan dihitung terhadap galat pembanding menggunakan angka yang ditampilkan. Hasil ini berlaku untuk dataset sintetis dan periode uji tersebut.
+
+## 6. Bagian E — Informasi yang dihasilkan
+
+### E1. Temuan utama
+
+1. **Pola suhu GH-E.** Sebanyak 2.077 dari 34.385 pembacaan valid di GH-E (6,04%) melampaui 32 °C. Dari 2.077 pembacaan tersebut, 1.651 (79,49%) terjadi pukul 11.00–13.00.
+2. **Pembacaan CSV dan Parquet.** Untuk kueri A2.2, Spark membaca 9.094.801 byte dari CSV dan 159.088 byte dari Parquet. Pengurangan volume input mencapai 98,25%.
+3. **Data terlambat.** Pada uji GH-A pukul 00.00–00.10, 40 pembacaan valid tambahan dikirim setelah jendela ditutup oleh watermark 10 menit. Hitungan akhir dengan watermark tetap 40, sedangkan tanpa watermark menjadi 80.
+4. **Prediksi suhu.** Pada 57.032 pasangan uji, model regresi linear menurunkan MAE dari 0,4508 °C menjadi 0,3917 °C dan RMSE dari 0,5657 °C menjadi 0,4900 °C dibandingkan dengan prediksi menggunakan suhu terakhir.
+
+### E2. Saran tindakan dan ukuran keberhasilan
+
+- **Pemantauan GH-E.** Uji peringatan suhu di atas 32 °C pada pukul 11.00–13.00. Catat waktu peringatan dan pemeriksaan petugas. Target awal yang diusulkan adalah 90% peringatan diperiksa dalam lima menit.
+- **Analisis rutin.** Gunakan Parquet untuk kueri suhu per lokasi. Periksa bahwa jumlah pembacaan valid dan jumlah suhu di atas 32 °C cocok dengan hasil CSV di setiap lokasi, kemudian bandingkan `inputBytes`. Penghematan 98,25% pada praktikum menjadi acuan pengujian berikutnya.
+
+### E3. Batas kesimpulan
+
+Dataset sintetis mencakup tiga hari. Penerapan pola suhu GH-E di lapangan memerlukan pengamatan lebih panjang dan data kondisi tanaman. Penghematan Parquet diukur pada kueri yang memakai dua dari tujuh kolom. Hasil watermark bergantung pada urutan kedatangan data. Model prediksi diuji pada satu hari dengan horizon 30 detik.
+
+### E4. Uji ulang MapReduce, Hive, RDD, dan DataFrame
+
+Keempat metode menjawab pertanyaan yang sama pada `data/sensor_tugas.csv`: berapa banyak pembacaan suhu valid di setiap lokasi, dan berapa yang melebihi 32 °C? Suhu kosong dan kode galat `-999` dikeluarkan. Berkas sumber memuat 172.800 pembacaan.
+
+| Berkas | Fungsi |
+|---|---|
+| [`e4_rdd_dataframe.py`](./e4_rdd_dataframe.py) | Menghitung hasil RDD dan DataFrame serta memeriksa kesamaan keduanya. |
+| [`GreenhouseMapReduce.java`](./GreenhouseMapReduce.java) | Menjalankan mapper dan reducer Hadoop dalam mode lokal. |
+| [`e4_hive_greenhouse.sql`](./e4_hive_greenhouse.sql) | Membuat tabel eksternal Hive, memeriksa jumlah baris, dan menghitung hasil per lokasi. |
+
+#### Menjalankan RDD, DataFrame, dan MapReduce di Windows
+
+Jalankan dari folder utama repositori setelah `data/sensor_tugas.csv` dibuat pada bagian A. Gunakan lingkungan Java dan Hadoop Windows yang sudah disiapkan untuk praktikum.
+
+```powershell
+.\.venv\Scripts\python.exe .\e4_rdd_dataframe.py
+
+$jars = '.\.venv\Lib\site-packages\pyspark\jars\*'
+javac -encoding UTF-8 -cp $jars .\GreenhouseMapReduce.java
+$keluaran = 'hasil_mapreduce_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+java -cp ".;$jars" GreenhouseMapReduce 'data/sensor_tugas.csv' $keluaran
+Get-Content "$keluaran\part-r-00000"
+```
+
+#### Menjalankan kueri Hive
+
+Praktikum menggunakan container Apache Hive 4.0.0 dengan HiveServer2. Melalui tab **Files** di Docker Desktop, salin `sensor_tugas.csv` dan `e4_hive_greenhouse.sql` dari laptop ke `/tmp` di dalam container. Kemudian jalankan dari tab **Exec**:
+
+```sh
+mkdir -p /tmp/greenhouse_e4_125103036
+cp /tmp/sensor_tugas.csv /tmp/greenhouse_e4_125103036/
+/opt/hive/bin/beeline -u 'jdbc:hive2://localhost:10000/default' -n hive -f /tmp/e4_hive_greenhouse.sql
+```
+
+#### Hasil perbandingan
+
+| Lokasi | Pembacaan valid pada setiap metode | Suhu > 32 °C pada setiap metode |
+|---|---:|---:|
+| GH-A | 34.383 | 221 |
+| GH-B | 34.377 | 1.616 |
+| GH-C | 34.380 | 1.032 |
+| GH-D | 34.398 | 985 |
+| GH-E | 34.385 | 2.077 |
+| **Total** | **171.923** | **5.931** |
+
+Seluruh 10 nilai yang dibandingkan (dua hitungan × lima lokasi) cocok pada keempat metode. Pengujian ini memverifikasi kesamaan hasil agregasi. Waktu eksekusi keempat metode belum diukur dalam kondisi yang seragam.
