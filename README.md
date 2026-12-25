@@ -3,7 +3,7 @@
 Nama: I Made Mayudi Putra  
 NIM: 125103036  
 Mata kuliah: Pengelolaan Data Berskala Besar  
-Cakupan: Bagian A (Spark SQL dan DataFrame), Bagian B (rencana eksekusi dan pengukuran input) dan Bagian C (Structured Streaming).
+Cakupan: Bagian A (Spark SQL dan DataFrame), Bagian B (rencana eksekusi dan pengukuran input), Bagian C (Structured Streaming), dan Bagian D (regresi linear dengan MLlib).
 
 ## Lingkungan praktikum
 
@@ -94,3 +94,41 @@ Enam berkas masing-masing memuat 28.800 baris, dengan total 172.800 pembacaan. J
 | Perbandingan batch dan streaming | Masing-masing menghasilkan 360 kelompok. Selisih dua arah 0 baris untuk lokasi, awal jam, jumlah pembacaan valid, dan rata-rata suhu hingga dua desimal. |
 | Rata-rata suhu per jam tertinggi | GH-E, 3 September 2026 pukul 11.00–12.00, sebesar 32,11 °C dari 480 pembacaan valid. |
 | Uji data terlambat di GH-A, pukul 00.00–00.10 | Setelah 40 pembacaan terlambat dikirim, hitungan tetap 40 dengan watermark 10 menit dan bertambah menjadi 80 tanpa watermark. |
+
+## 5. Bagian D — Prediksi suhu 30 detik dengan MLlib
+
+Tujuan analisis adalah memprediksi suhu sensor 30 detik ke depan menggunakan regresi linear. Model memakai tiga fitur yang tersedia pada waktu prediksi, yaitu suhu, kelembapan, dan cahaya saat ini. Pembanding sederhana menggunakan suhu saat ini sebagai prediksi suhu berikutnya.
+
+### Menjalankan skrip di Windows
+
+Jalankan bagian A1 terlebih dahulu agar folder `data\sensor_tugas_parquet` tersedia. Buka PowerShell di folder utama repositori, yaitu folder yang memuat `README.md` dan `.venv`. Perintah berikut menyiapkan struktur folder yang digunakan oleh skrip. Praktikum diuji dengan NumPy 2.5.5.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install numpy==2.5.5
+New-Item -ItemType Directory -Force .\praktik-sparksql-pertemuan11\data\sensor_tugas_parquet | Out-Null
+Copy-Item .\data\sensor_tugas_parquet\*.parquet .\praktik-sparksql-pertemuan11\data\sensor_tugas_parquet\ -Force
+New-Item -ItemType Directory -Force .\praktik-mllib-pertemuan13 | Out-Null
+Copy-Item .\d1_regresi_suhu.py .\praktik-mllib-pertemuan13\ -Force
+.\.venv\Scripts\python.exe .\praktik-mllib-pertemuan13\d1_regresi_suhu.py
+```
+
+### Pembentukan target dan pembagian data
+
+Setiap pengamatan dipasangkan dengan suhu berikutnya dari sensor yang sama. Pasangan dipakai jika selisih waktunya tepat 30 detik dan kedua nilai suhu valid. Dari 172.800 baris sumber diperoleh 171.031 pasangan valid.
+
+| Kelompok | Periode | Jumlah pasangan |
+|---|---|---:|
+| Latih | Pengamatan dan target pada 1–2 September 2026 | 113.979 |
+| Lintas batas | Pengamatan pada 2 September pukul 23.59.30 dan target pada 3 September pukul 00.00.00 | 20 |
+| Uji | Pengamatan dan target pada 3 September 2026 | 57.032 |
+
+Sebanyak 20 pasangan lintas batas disisihkan. Model dilatih hanya dengan data latih. Suhu masa depan digunakan sebagai target dan tidak dimasukkan sebagai fitur.
+
+### Hasil evaluasi
+
+| Metrik pada 57.032 pasangan uji | Regresi linear | Pembanding suhu saat ini | Penurunan galat |
+|---|---:|---:|---:|
+| RMSE | 0,4900 °C | 0,5657 °C | 13,38% |
+| MAE | 0,3917 °C | 0,4508 °C | 13,11% |
+
+Pada hari pengujian, kesalahan absolut rata-rata model adalah 0,3917 °C, lebih rendah 0,0591 °C dari pembanding. Persentase penurunan dihitung terhadap galat pembanding menggunakan angka yang ditampilkan. Hasil ini berlaku untuk dataset sintetis dan periode uji tersebut.
